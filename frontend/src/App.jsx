@@ -10,6 +10,13 @@ import CollegeList from './pages/CollegeList'
 import CollegeDetail from './pages/CollegeDetail'
 import ComparePage from './pages/ComparePage'
 import CompareBar from './components/compare/CompareBar'
+import AdminLayout from './pages/admin/AdminLayout'
+import AdminDashboard from './pages/admin/AdminDashboard'
+import AdminColleges from './pages/admin/AdminColleges'
+import AdminReviews from './pages/admin/AdminReviews'
+import AdminUsers from './pages/admin/AdminUsers'
+import AdminAnalytics from './pages/admin/AdminAnalytics'
+import AdminSettings from './pages/admin/AdminSettings'
 
 function App() {
   return (
@@ -37,13 +44,17 @@ function App() {
             path="/admin/*" 
             element={
               <ProtectedRoute adminOnly>
-                <div className="p-8 text-center">
-                  <h1 className="text-2xl font-bold">Admin Panel</h1>
-                  <p className="text-gray-600 mt-2">Coming in Stage 8!</p>
-                </div>
+                <AdminLayout />
               </ProtectedRoute>
             } 
-          />
+          >
+            <Route index element={<AdminDashboard />} />
+            <Route path="colleges" element={<AdminColleges />} />
+            <Route path="reviews" element={<AdminReviews />} />
+            <Route path="users" element={<AdminUsers />} />
+            <Route path="analytics" element={<AdminAnalytics />} />
+            <Route path="settings" element={<AdminSettings />} />
+          </Route>
           
           {/* College Routes */}
           <Route path="/colleges" element={<CollegeList />} />

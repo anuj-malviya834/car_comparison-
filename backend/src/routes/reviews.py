@@ -215,6 +215,56 @@ def delete_review(review_id):
     }), 200
 
 
+@reviews_bp.route('', methods=['GET'])
+@handle_route_exceptions
+def get_all_reviews():
+    """Get all reviews with optional filtering"""
+    page = request.args.get('page', 1, type=int)
+    per_page = request.args.get('per_page', 20, type=int)
+    status = request.args.get('status', 'all')
+    
+    # Build query
+    query = Review.query
+    
+    # Filter by status if specified
+    if status != 'all':
+        query = query.filter_by(status=status)
+    
+    # Pagination
+    per_page = min(per_page, 50)
+    try:
+        reviews = query.order_by(Review.created_at.desc()).paginate(
+            page=page,
+            per_page=per_page,
+            error_out=False
+        )
+    except Exception as e:
+        logger.error(f"Review pagination error: {str(e)}")
+        # Fallback to simple query
+        review_items = query.order_by(Review.created_at.desc()).limit(per_page).offset((page - 1) * per_page).all()
+        total = query.count()
+        reviews = type('obj', (object,), {
+            'items': review_items,
+            'total': total,
+            'pages': (total + per_page - 1) // per_page,
+            'has_next': page * per_page < total,
+            'has_prev': page > 1
+        })
+    
+    return jsonify({
+        "success": True,
+        "reviews": [review.to_dict() for review in reviews.items],
+        "pagination": {
+            "page": page,
+            "per_page": per_page,
+            "total": reviews.total,
+            "pages": reviews.pages,
+            "has_next": reviews.has_next,
+            "has_prev": reviews.has_prev
+        }
+    }), 200
+
+
 @reviews_bp.route('/pending', methods=['GET'])
 @admin_required
 @handle_route_exceptions
