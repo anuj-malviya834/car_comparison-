@@ -1,24 +1,21 @@
-from src.database.college_operations import (
-    fetch_colleges_filtered, find_college_by_id, find_college_by_name_city,
-    insert_college, update_college_data, remove_college, search_colleges_by_term,
-    fetch_distinct_cities, fetch_distinct_states, fetch_distinct_course_names,
-    fetch_fee_range, find_courses_by_college, find_course_duplicate, insert_course,
-    update_course_data, remove_course, find_course_by_id
-)
-from src.utils.exception_handler import AppException
+from src.database.operations import *
+from src.constants import *
+from src.utils.exception_handler import handle_exceptions
 from src.utils.logger import logger
 
 
+@handle_exceptions
 def get_colleges_list(page=1, per_page=10, filters=None):
     """Get paginated list of colleges with filtering"""
-    page = max(1, page)
-    per_page = min(max(1, per_page), 50)  # Limit between 1 and 50
+    page = max(DEFAULT_PAGE, page)
+    per_page = min(max(DEFAULT_PAGE, per_page), MAX_PER_PAGE)
     
-    colleges, total, pages = fetch_colleges_filtered(filters or {}, page, per_page)
+    colleges, total, pages = fetch_colleges_filtered_db(filters or {}, page, per_page)
+    colleges_list = convert_docs_to_dicts(colleges)
     
-    return {
+    response_data = {
         "success": True,
-        "colleges": [college.to_dict() for college in colleges],
+        "colleges": colleges_list,
         "pagination": {
             "page": page,
             "per_page": per_page,
@@ -26,122 +23,111 @@ def get_colleges_list(page=1, per_page=10, filters=None):
             "pages": pages
         }
     }
+    return response_data
 
 
+@handle_exceptions
 def get_college_details(college_id):
     """Get detailed information about a college"""
-    college = find_college_by_id(college_id)
-    if not college:
-        raise AppException("College not found", 404)
+    college_doc = find_college_by_id_db(college_id)
     
-    return {
+    college_dict = convert_doc_to_dict(college_doc.copy())
+    response_data = {
         "success": True,
-        "college": college.to_dict()
+        "college": college_dict
     }
+    return response_data
 
 
+@handle_exceptions
 def create_new_college(college_data):
     """Create a new college"""
-    # Validate required fields
-    required_fields = ['name', 'location_city', 'location_state', 'college_type']
-    for field in required_fields:
-        if not college_data.get(field):
-            raise AppException(f"{field} is required", 400)
-    
-    if college_data['college_type'] not in ['private', 'government', 'deemed']:
-        raise AppException("Invalid college type", 400)
-    
     # Check for existing college
-    existing_college = find_college_by_name_city(
-        college_data['name'], college_data['location_city']
+    existing_college = find_college_by_name_city_db(
+        college_data['name'], college_data['location']['city']
     )
-    if existing_college:
-        raise AppException("College already exists in this city", 409)
     
-    college = insert_college(college_data)
+    college_doc = create_college_db(college_data)
     
-    logger.info(f"New college created: {college.name}")
+    logger.info(f"New college created: {college_doc['name']}")
     
-    return {
+    college_dict = convert_doc_to_dict(college_doc.copy())
+    response_data = {
         "success": True,
         "message": "College created successfully",
-        "college": college.to_dict()
+        "college": college_dict
     }
+    return response_data
 
 
+@handle_exceptions
 def update_college_info(college_id, college_data):
     """Update college information"""
-    if not college_data:
-        raise AppException("No data provided", 400)
+    update_college_db(college_id, college_data)
+    college_doc = find_college_by_id_db(college_id)
     
-    college = find_college_by_id(college_id)
-    if not college:
-        raise AppException("College not found", 404)
+    logger.info(f"College updated: {college_doc['name']}")
     
-    college = update_college_data(college_id, college_data)
-    
-    logger.info(f"College updated: {college.name}")
-    
-    return {
+    college_dict = convert_doc_to_dict(college_doc.copy())
+    response_data = {
         "success": True,
         "message": "College updated successfully",
-        "college": college.to_dict()
+        "college": college_dict
     }
+    return response_data
 
 
+@handle_exceptions
 def remove_college_logic(college_id):
     """Delete a college"""
-    college = find_college_by_id(college_id)
-    if not college:
-        raise AppException("College not found", 404)
-    
-    college_name = remove_college(college_id)
+    college_name = delete_college_db(college_id)
     
     logger.info(f"College deleted: {college_name}")
     
-    return {
+    response_data = {
         "success": True,
         "message": "College deleted successfully"
     }
+    return response_data
 
 
+@handle_exceptions
 def search_colleges_by_query(query_param):
     """Search colleges by query string"""
-    if not query_param or len(query_param.strip()) < 2:
-        raise AppException("Search query is required", 400)
+    colleges = search_colleges_db(query_param.strip())
+    colleges_list = convert_docs_to_dicts(colleges)
     
-    search_term = f'%{query_param.strip()}%'
-    colleges = search_colleges_by_term(search_term)
-    
-    return {
+    response_data = {
         "success": True,
         "query": query_param,
-        "results": [college.to_dict() for college in colleges]
+        "results": colleges_list
     }
+    return response_data
 
 
+@handle_exceptions
 def get_available_filters():
     """Get available filter options"""
-    cities = fetch_distinct_cities()
-    states = fetch_distinct_states()
-    courses = fetch_distinct_course_names()
-    fee_stats = fetch_fee_range()
+    cities = fetch_distinct_cities_db()
+    states = fetch_distinct_states_db()
+    courses = fetch_distinct_course_names_db()
     
     filters = {
         "cities": sorted(cities),
         "states": sorted(states),
-        "college_types": ["private", "government", "deemed"],
+        "college_types": VALID_COLLEGE_TYPES,
         "courses": sorted(courses),
         "fee_range": {
-            "min": fee_stats[0] or 0,
-            "max": fee_stats[1] or 1000000
+            "min": 0,
+            "max": DEFAULT_FEE_RANGE_MAX
         }
     }
     
-    return {
+    response_data = {
         "success": True,
         "filters": filters
     }
+    return response_data
 
 
 def get_courses_for_college(college_id):

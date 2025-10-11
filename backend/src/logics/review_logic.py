@@ -1,70 +1,65 @@
-from src.database.review_operations import (
-    create_review, get_college_reviews_paginated, get_review_by_id,
-    update_review, delete_review, get_all_reviews_paginated,
-    get_pending_reviews_paginated, moderate_review, get_user_reviews_paginated,
-    get_college_rating_stats
-)
-from src.utils.exception_handler import AppException
+from src.database.operations import *
+from src.constants import *
+from src.utils.exception_handler import handle_exceptions
 from src.utils.logger import logger
 
 
-def validate_rating(rating, field_name="rating"):
+@handle_exceptions
+def validate_rating(rating):
     """Validate rating value"""
-    if rating is not None and not (1 <= rating <= 5):
-        raise AppException(f"{field_name} must be between 1 and 5", 400)
+    if rating is not None and not (MIN_RATING <= rating <= MAX_RATING):
+        return False
+    return True
 
 
+@handle_exceptions
 def submit_review(user_id, college_id, review_data):
     """Submit a new review"""
-    if not review_data:
-        raise AppException("No data provided", 400)
+    # Check for existing review
+    existing_review = find_review_by_user_college_db(user_id, college_id)
     
-    # Validate overall rating
-    overall_rating = review_data.get('overall_rating')
-    if not overall_rating:
-        raise AppException("Overall rating is required", 400)
+    # Prepare review data
+    review_data['user_id'] = user_id
+    review_data['college_id'] = college_id
+    review_data['status'] = REVIEW_STATUS_PENDING
     
-    validate_rating(overall_rating, "Overall rating")
-    
-    # Validate individual ratings
-    rating_fields = ['teaching_quality', 'infrastructure', 'placements', 'hostel', 'student_life']
-    for field in rating_fields:
-        rating = review_data.get(field)
-        if rating is not None:
-            validate_rating(rating, field)
-    
-    review = create_review(user_id, college_id, review_data)
+    review_doc = create_review_db(review_data)
     
     logger.info(f"Review created by user {user_id} for college {college_id}")
     
-    return {
+    review_dict = convert_doc_to_dict(review_doc.copy())
+    response_data = {
         "success": True,
         "message": "Review submitted successfully. It will be visible after admin approval.",
-        "review": review.to_dict()
+        "review": review_dict
     }
+    return response_data
 
 
-def get_college_reviews(college_id, page=1, per_page=10, status='approved'):
+@handle_exceptions
+def get_college_reviews(college_id, page=1, per_page=10, status=REVIEW_STATUS_APPROVED):
     """Get reviews for a college with pagination"""
-    page = max(1, page)
-    per_page = min(max(1, per_page), 50)
+    page = max(DEFAULT_PAGE, page)
+    per_page = min(max(DEFAULT_PAGE, per_page), MAX_PER_PAGE)
     
-    reviews_data = get_college_reviews_paginated(college_id, page, per_page, status)
-    rating_stats = get_college_rating_stats(college_id)
+    reviews, total, pages, has_next, has_prev = fetch_college_reviews_db(college_id, status, page, per_page)
+    rating_stats = get_college_rating_stats_db(college_id)
     
-    return {
+    reviews_list = convert_docs_to_dicts(reviews)
+    response_data = {
         "success": True,
-        "reviews": [review.to_dict() for review in reviews_data['items']],
-        "rating_stats": rating_stats,
+        "reviews": reviews_list,
+        "rating_stats": rating_stats or {},
         "pagination": {
             "page": page,
             "per_page": per_page,
-            "total": reviews_data['total'],
-            "pages": reviews_data['pages'],
-            "has_next": reviews_data['has_next'],
-            "has_prev": reviews_data['has_prev']
+            "total": total,
+            "pages": pages,
+            "has_next": has_next,
+            "has_prev": has_prev
         }
     }
+    return response_data
 
 
 def get_single_review(review_id):
