@@ -1,9 +1,10 @@
-from src.database import db, User, College, Review, Comparison, Favorite
-from src.utils.exception_handler import AppException
-from sqlalchemy import func, desc
+from src.database.operations import *
+from src.constants import *
+from src.utils.exception_handler import handle_exceptions
 from datetime import datetime, timedelta
 
 
+@handle_exceptions
 def get_time_ago(timestamp):
     """Convert timestamp to human-readable time ago format"""
     if not timestamp:
@@ -24,27 +25,23 @@ def get_time_ago(timestamp):
         return "Just now"
 
 
-def get_recommendation_reason(college, user):
+@handle_exceptions
+def get_recommendation_reason(college_doc, user_doc):
     """Generate a reason why this college is recommended"""
     reasons = []
     
-    if college.nirf_ranking and college.nirf_ranking <= 50:
+    if college_doc.get('rankings', {}).get('nirf_ranking', 0) <= 50:
         reasons.append("Top NIRF ranking")
     
-    if college.average_rating >= 4.0:
-        reasons.append("Highly rated by students")
-    
-    preferred_locations = user.get_preferred_locations()
-    if preferred_locations:
-        for location in preferred_locations:
-            if (location.lower() in college.location_city.lower() or 
-                location.lower() in college.location_state.lower()):
-                reasons.append("Matches your location preference")
-                break
-    
-    if user.budget_min and user.budget_max:
-        if user.budget_min <= college.total_fee <= user.budget_max:
-            reasons.append("Within your budget range")
+    if college_doc.get('fees', {}).get('total', 0) > 0:
+        user_budget = user_doc.get('preferences', {})
+        budget_min = user_budget.get('budget_min')
+        budget_max = user_budget.get('budget_max')
+        
+        if budget_min and budget_max:
+            college_fee = college_doc['fees']['total']
+            if budget_min <= college_fee <= budget_max:
+                reasons.append("Within your budget range")
     
     if not reasons:
         reasons.append("Popular choice among students")
@@ -52,100 +49,66 @@ def get_recommendation_reason(college, user):
     return reasons[0]
 
 
+@handle_exceptions
 def get_user_dashboard_statistics(current_user_id):
     """Get dashboard statistics for the current user"""
-    user = User.query.get(current_user_id)
-    if not user:
-        raise AppException('User not found', 404)
+    user_doc = find_user_by_id_db(current_user_id)
     
     # Get user-specific statistics
-    favorite_colleges_count = Favorite.query.filter_by(user_id=current_user_id).count()
-    user_reviews_count = Review.query.filter_by(user_id=current_user_id).count()
-    user_comparisons_count = Comparison.query.filter_by(user_id=current_user_id).count()
+    favorite_colleges_count = count_user_favorites_db(current_user_id)
+    user_reviews_count = count_user_reviews_db(current_user_id)
+    user_comparisons_count = count_user_comparisons_db(current_user_id)
     
-    # Get user's recent activities
-    recent_favorites = db.session.query(Favorite, College.name).join(
-        College, Favorite.college_id == College.id
-    ).filter(Favorite.user_id == current_user_id).order_by(
-        desc(Favorite.created_at)
-    ).limit(5).all()
+    # Get recent activities using aggregation
+    recent_favorites = fetch_recent_favorites_with_colleges_db(current_user_id, 5)
+    recent_reviews = fetch_recent_reviews_with_colleges_db(current_user_id, 5)
     
-    recent_reviews = db.session.query(Review, College.name).join(
-        College, Review.college_id == College.id
-    ).filter(Review.user_id == current_user_id).order_by(
-        desc(Review.created_at)
-    ).limit(5).all()
-    
-    recent_comparisons = Comparison.query.filter_by(
-        user_id=current_user_id
-    ).order_by(desc(Comparison.created_at)).limit(5).all()
-    
-    # Build recent activities list
+    # Build activities list
     recent_activities = []
     
-    # Add recent favorites
-    for favorite, college_name in recent_favorites:
+    for item in recent_favorites:
         recent_activities.append({
             'type': 'favorite',
-            'action': f'Added {college_name} to favorites',
-            'timestamp': favorite.created_at,
-            'college_name': college_name
+            'action': f'Added {item["college"]["name"]} to favorites',
+            'timestamp': item['created_at'],
+            'college_name': item['college']['name']
         })
     
-    # Add recent reviews
-    for review, college_name in recent_reviews:
+    for item in recent_reviews:
         recent_activities.append({
             'type': 'review',
-            'action': f'Reviewed {college_name}',
-            'timestamp': review.created_at,
-            'college_name': college_name,
-            'rating': review.overall_rating
+            'action': f'Reviewed {item["college"]["name"]}',
+            'timestamp': item['created_at'],
+            'college_name': item['college']['name'],
+            'rating': item['ratings']['overall']
         })
     
-    # Add recent comparisons
-    for comparison in recent_comparisons:
-        college_ids = comparison.get_college_ids()
-        college_names = [c.name for c in College.query.filter(College.id.in_(college_ids)).all()]
-        recent_activities.append({
-            'type': 'comparison',
-            'action': f'Compared {len(college_names)} colleges',
-            'timestamp': comparison.created_at,
-            'comparison_name': comparison.name,
-            'college_count': len(college_names)
-        })
-    
-    # Sort activities by timestamp (most recent first)
+    # Sort and format activities
     recent_activities.sort(key=lambda x: x['timestamp'], reverse=True)
     recent_activities = recent_activities[:10]
     
-    # Format timestamps for frontend
     for activity in recent_activities:
         activity['time_ago'] = get_time_ago(activity['timestamp'])
         activity['timestamp'] = activity['timestamp'].isoformat()
     
-    # Get some general platform stats for context
-    total_colleges = College.query.count()
-    total_reviews = Review.query.filter_by(status='approved').count()
+    # Platform stats
+    total_colleges = count_total_colleges_db()
+    total_reviews = count_approved_reviews_db()
     
-    # Get user's favorite colleges with details
-    favorite_colleges = db.session.query(Favorite, College).join(
-        College, Favorite.college_id == College.id
-    ).filter(Favorite.user_id == current_user_id).order_by(
-        desc(Favorite.created_at)
-    ).limit(5).all()
-    
+    # Favorite colleges data
     favorite_colleges_data = []
-    for favorite, college in favorite_colleges:
+    for item in recent_favorites:
+        college = item['college']
         favorite_colleges_data.append({
-            'id': college.id,
-            'name': college.name,
-            'location': f"{college.location_city}, {college.location_state}",
-            'type': college.college_type,
-            'average_rating': college.average_rating,
-            'added_date': favorite.created_at.isoformat()
+            'id': str(college['_id']),
+            'name': college['name'],
+            'location': f"{college['location']['city']}, {college['location']['state']}",
+            'type': college['college_type'],
+            'added_date': item['created_at'].isoformat()
         })
     
-    return {
+    user_dict = convert_doc_to_dict(user_doc.copy())
+    response_data = {
         'success': True,
         'user_stats': {
             'favorite_colleges': favorite_colleges_count,
@@ -158,66 +121,50 @@ def get_user_dashboard_statistics(current_user_id):
         },
         'recent_activities': recent_activities,
         'favorite_colleges': favorite_colleges_data,
-        'user_info': {
-            'name': user.name,
-            'email': user.email,
-            'role': user.role,
-            'member_since': user.created_at.isoformat() if user.created_at else None
-        }
+        'user_info': user_dict
     }
+    return response_data
 
 
+@handle_exceptions
 def get_user_recommendations_data(current_user_id):
     """Get personalized college recommendations for the user"""
-    user = User.query.get(current_user_id)
-    if not user:
-        raise AppException('User not found', 404)
+    user_doc = find_user_by_id_db(current_user_id)
     
     # Get user preferences
-    preferred_courses = user.get_preferred_courses()
-    preferred_locations = user.get_preferred_locations()
-    budget_min = user.budget_min
-    budget_max = user.budget_max
+    preferences = user_doc.get('preferences', {})
+    budget_min = preferences.get('budget_min')
+    budget_max = preferences.get('budget_max')
+    preferred_locations = preferences.get('locations', [])
     
-    # Build recommendation query
-    query = College.query
+    # Get favorited college IDs to exclude
+    favorited_college_ids = fetch_favorited_college_ids_db(current_user_id)
     
-    # Filter by budget if specified
+    # Build filter criteria
+    budget_range = None
     if budget_min and budget_max:
-        query = query.filter(
-            (College.tuition_fee + College.hostel_fee + College.other_fees).between(budget_min, budget_max)
-        )
+        budget_range = {'min': budget_min, 'max': budget_max}
     
-    # Filter by preferred locations
-    if preferred_locations:
-        location_filters = []
-        for location in preferred_locations:
-            location_filters.append(College.location_city.ilike(f'%{location}%'))
-            location_filters.append(College.location_state.ilike(f'%{location}%'))
-        query = query.filter(db.or_(*location_filters))
-    
-    # Get colleges user hasn't favorited yet
-    favorited_college_ids = [f.college_id for f in Favorite.query.filter_by(user_id=current_user_id).all()]
-    if favorited_college_ids:
-        query = query.filter(~College.id.in_(favorited_college_ids))
-    
-    # Order by average rating and limit results
-    recommendations = query.order_by(desc(College.nirf_ranking)).limit(5).all()
+    # Get recommendations
+    recommendations = fetch_colleges_for_recommendations_db(
+        location_filters=preferred_locations if preferred_locations else None,
+        budget_range=budget_range,
+        excluded_ids=favorited_college_ids if favorited_college_ids else None
+    )
     
     recommendations_data = []
-    for college in recommendations:
-        recommendations_data.append({
-            'id': college.id,
-            'name': college.name,
-            'location': f"{college.location_city}, {college.location_state}",
-            'type': college.college_type,
-            'total_fee': college.total_fee,
-            'average_rating': college.average_rating,
-            'nirf_ranking': college.nirf_ranking,
-            'reason': get_recommendation_reason(college, user)
+    for college_doc in recommendations:
+        college_dict = convert_doc_to_dict(college_doc.copy())
+        college_dict.update({
+            'location': f"{college_doc['location']['city']}, {college_doc['location']['state']}",
+            'total_fee': college_doc.get('fees', {}).get('total', 0),
+            'nirf_ranking': college_doc.get('rankings', {}).get('nirf_ranking'),
+            'reason': get_recommendation_reason(college_doc, user_doc)
         })
+        recommendations_data.append(college_dict)
     
-    return {
+    response_data = {
         'success': True,
         'recommendations': recommendations_data
     }
+    return response_data

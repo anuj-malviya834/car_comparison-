@@ -1,147 +1,121 @@
-from src.database import db, College, Comparison
-from src.utils.exception_handler import AppException
+from src.database.operations import *
+from src.constants import *
+from src.utils.exception_handler import handle_exceptions
 from src.utils.logger import logger
 
 
+@handle_exceptions
 def compare_colleges_data(college_ids):
     """Compare multiple colleges"""
-    if not college_ids or len(college_ids) < 2:
-        raise AppException("At least 2 colleges are required for comparison", 400)
+    # Validate input
+    if len(college_ids) < MIN_COLLEGES_COMPARISON:
+        return None
     
-    if len(college_ids) > 5:
-        raise AppException("Maximum 5 colleges can be compared at once", 400)
+    if len(college_ids) > MAX_COLLEGES_COMPARISON:
+        return None
     
     # Get colleges
-    colleges = College.query.filter(College.id.in_(college_ids)).all()
-    
-    if len(colleges) != len(college_ids):
-        raise AppException("One or more colleges not found", 404)
+    colleges = fetch_colleges_by_ids_db(college_ids)
     
     comparison_data = []
-    for college in colleges:
-        comparison_data.append({
-            'id': college.id,
-            'name': college.name,
-            'location': f"{college.location_city}, {college.location_state}",
-            'type': college.college_type,
-            'established_year': college.established_year,
-            'nirf_ranking': college.nirf_ranking,
-            'fees': {
-                'tuition': college.tuition_fee,
-                'hostel': college.hostel_fee,
-                'other': college.other_fees,
-                'total': college.total_fee
-            },
-            'placements': {
-                'percentage': college.placement_percentage,
-                'average_salary': college.average_salary,
-                'highest_salary': college.highest_salary
-            },
-            'ratings': {
-                'overall': college.average_rating
-            },
-            'facilities': college.get_facilities(),
-            'accreditations': college.get_accreditations(),
-            'courses_count': len(college.courses)
+    for college_doc in colleges:
+        college_dict = convert_doc_to_dict(college_doc.copy())
+        college_dict.update({
+            'location': f"{college_doc['location']['city']}, {college_doc['location']['state']}",
+            'established_year': college_doc.get('established_year'),
+            'nirf_ranking': college_doc.get('rankings', {}).get('nirf_ranking'),
+            'fees': college_doc.get('fees', {}),
+            'placements': college_doc.get('placements', {}),
+            'facilities': college_doc.get('infrastructure', {}).get('facilities', []),
+            'accreditations': college_doc.get('accreditations', []),
+            'courses_count': len(college_doc.get('academics', {}).get('courses', []))
         })
+        comparison_data.append(college_dict)
     
-    return {
+    response_data = {
         'success': True,
         'comparison': comparison_data
     }
+    return response_data
 
 
+@handle_exceptions
 def save_comparison_data(user_id, college_ids, name=None):
     """Save a comparison for later reference"""
-    if not college_ids or len(college_ids) < 2:
-        raise AppException("At least 2 colleges are required for comparison", 400)
-    
     # Verify colleges exist
-    colleges = College.query.filter(College.id.in_(college_ids)).all()
-    if len(colleges) != len(college_ids):
-        raise AppException("One or more colleges not found", 404)
+    colleges = fetch_colleges_by_ids_db(college_ids)
     
     # Generate name if not provided
     if not name:
-        college_names = [c.name for c in colleges[:2]]
+        college_names = [c['name'] for c in colleges[:2]]
         name = f"Comparison: {' vs '.join(college_names)}"
         if len(colleges) > 2:
             name += f" and {len(colleges) - 2} more"
     
-    comparison = Comparison(
-        user_id=user_id,
-        name=name
-    )
-    comparison.set_college_ids(college_ids)
-    
-    db.session.add(comparison)
-    db.session.commit()
+    comparison_doc = create_comparison_db(user_id, name, college_ids)
     
     logger.info(f"Comparison saved by user {user_id}: {name}")
     
-    return {
+    comparison_dict = convert_doc_to_dict(comparison_doc.copy())
+    response_data = {
         'success': True,
         'message': 'Comparison saved successfully',
-        'comparison': comparison.to_dict()
+        'comparison': comparison_dict
     }
+    return response_data
 
 
+@handle_exceptions
 def get_saved_comparisons_data(user_id):
     """Get user's saved comparisons"""
-    comparisons = Comparison.query.filter_by(user_id=user_id).order_by(
-        Comparison.created_at.desc()
-    ).all()
+    comparisons = fetch_user_comparisons_db(user_id)
     
     comparisons_data = []
-    for comparison in comparisons:
-        college_ids = comparison.get_college_ids()
-        colleges = College.query.filter(College.id.in_(college_ids)).all()
+    for comparison_doc in comparisons:
+        college_ids = comparison_doc['college_ids']
+        colleges = fetch_colleges_by_ids_db([str(cid) for cid in college_ids])
         
-        comparisons_data.append({
-            'id': comparison.id,
-            'name': comparison.name,
-            'created_at': comparison.created_at.isoformat(),
+        comparison_dict = convert_doc_to_dict(comparison_doc.copy())
+        comparison_dict.update({
             'college_count': len(colleges),
-            'colleges': [{'id': c.id, 'name': c.name} for c in colleges]
+            'colleges': [{'id': str(c['_id']), 'name': c['name']} for c in colleges]
         })
+        comparisons_data.append(comparison_dict)
     
-    return {
+    response_data = {
         'success': True,
         'comparisons': comparisons_data
     }
+    return response_data
 
 
+@handle_exceptions
 def get_saved_comparison_data(comparison_id, user_id):
     """Get a specific saved comparison"""
-    comparison = Comparison.query.filter_by(id=comparison_id, user_id=user_id).first()
+    comparison_doc = find_user_comparison_db(comparison_id, user_id)
     
-    if not comparison:
-        raise AppException("Comparison not found", 404)
-    
-    college_ids = comparison.get_college_ids()
+    college_ids = [str(cid) for cid in comparison_doc['college_ids']]
     comparison_result = compare_colleges_data(college_ids)
     
-    return {
+    comparison_dict = convert_doc_to_dict(comparison_doc.copy())
+    response_data = {
         'success': True,
-        'comparison_info': comparison.to_dict(),
+        'comparison_info': comparison_dict,
         'comparison_data': comparison_result['comparison']
     }
+    return response_data
 
 
+@handle_exceptions
 def delete_saved_comparison_data(comparison_id, user_id):
     """Delete a saved comparison"""
-    comparison = Comparison.query.filter_by(id=comparison_id, user_id=user_id).first()
-    
-    if not comparison:
-        raise AppException("Comparison not found", 404)
-    
-    comparison_name = comparison.name
-    db.session.delete(comparison)
-    db.session.commit()
+    comparison_doc = find_user_comparison_db(comparison_id, user_id)
+    comparison_name = delete_comparison_db(comparison_id)
     
     logger.info(f"Comparison deleted by user {user_id}: {comparison_name}")
     
-    return {
+    response_data = {
         'success': True,
         'message': 'Comparison deleted successfully'
     }
+    return response_data

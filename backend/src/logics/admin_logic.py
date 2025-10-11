@@ -1,128 +1,119 @@
-from src.database.auth_operations import get_all_users_paginated, update_user_role, delete_user
-from src.database import db, User, College, Review, Comparison
-from src.utils.exception_handler import AppException
+from src.database.operations import *
+from src.constants import *
+from src.utils.exception_handler import handle_exceptions
 from src.utils.logger import logger
 from datetime import datetime, timedelta
 
 
+@handle_exceptions
 def get_users_list(page=1, per_page=10, search='', role_filter=''):
     """Get paginated list of users"""
-    page = max(1, page)
-    per_page = min(max(1, per_page), 50)
+    page = max(DEFAULT_PAGE, page)
+    per_page = min(max(DEFAULT_PAGE, per_page), MAX_PER_PAGE)
     
-    result = get_all_users_paginated(page, per_page, search, role_filter)
+    search_term = f'%{search}%' if search else None
+    users, total, pages = fetch_users_paginated_db(page, per_page, search_term, role_filter)
     
-    users_data = []
-    for user in result['users']:
-        users_data.append({
-            'id': user.id,
-            'name': user.name,
-            'email': user.email,
-            'role': user.role,
-            'created_at': user.created_at.isoformat() if user.created_at else None,
-            'preferred_courses': user.preferred_courses if hasattr(user, 'preferred_courses') else [],
-            'budget_min': user.budget_min if hasattr(user, 'budget_min') else None,
-            'budget_max': user.budget_max if hasattr(user, 'budget_max') else None,
-            'preferred_locations': user.preferred_locations if hasattr(user, 'preferred_locations') else []
-        })
-    
-    return {
+    users_list = convert_docs_to_dicts(users)
+    response_data = {
         'success': True,
-        'users': users_data,
-        'total': result['total'],
-        'pages': result['pages'],
-        'current_page': result['current_page'],
-        'per_page': result['per_page']
+        'users': users_list,
+        'total': total,
+        'pages': pages,
+        'current_page': page,
+        'per_page': per_page
     }
+    return response_data
 
 
+@handle_exceptions
 def update_user_role_logic(user_id, new_role):
     """Update user role"""
-    user, old_role = update_user_role(user_id, new_role)
+    # Check admin count before role change
+    if new_role != ROLE_ADMIN:
+        admin_count = count_admin_users_db()
+        user_doc = find_user_by_id_db(user_id)
+        if user_doc['role'] == ROLE_ADMIN and admin_count <= 1:
+            return None  # Cannot remove last admin
     
-    logger.info(f"User role updated: {user.email} from {old_role} to {new_role}")
+    user_doc, old_role = update_user_role_db(user_id, new_role)
     
-    return {
+    logger.info(f"User role updated: {user_doc['email']} from {old_role} to {new_role}")
+    
+    user_dict = convert_doc_to_dict(user_doc.copy())
+    response_data = {
         'success': True,
         'message': 'User role updated successfully',
-        'user': user.to_dict()
+        'user': user_dict
     }
+    return response_data
 
 
+@handle_exceptions
 def delete_user_logic(user_id):
     """Delete a user"""
-    user_email = delete_user(user_id)
+    # Check if last admin
+    user_doc = find_user_by_id_db(user_id)
+    if user_doc['role'] == ROLE_ADMIN:
+        admin_count = count_admin_users_db()
+        if admin_count <= 1:
+            return None  # Cannot delete last admin
+    
+    user_email = delete_user_db(user_id)
     
     logger.info(f"User deleted: {user_email}")
     
-    return {
+    response_data = {
         'success': True,
         'message': 'User deleted successfully'
     }
+    return response_data
 
 
+@handle_exceptions
 def get_analytics_data(time_range='7d'):
     """Get analytics data"""
     # Calculate date range
-    if time_range == '7d':
-        start_date = datetime.utcnow() - timedelta(days=7)
-    elif time_range == '30d':
-        start_date = datetime.utcnow() - timedelta(days=30)
-    elif time_range == '90d':
-        start_date = datetime.utcnow() - timedelta(days=90)
-    elif time_range == '1y':
-        start_date = datetime.utcnow() - timedelta(days=365)
-    else:
-        start_date = datetime.utcnow() - timedelta(days=7)
+    days_map = {'7d': 7, '30d': 30, '90d': 90, '1y': 365}
+    days = days_map.get(time_range, 7)
+    start_date = datetime.utcnow() - timedelta(days=days)
     
     # Overview stats
-    total_users = User.query.count()
-    total_colleges = College.query.count()
-    total_reviews = Review.query.count()
-    total_comparisons = Comparison.query.count()
+    total_users = count_total_users_db()
+    total_colleges = count_total_colleges_db()
+    total_reviews = count_total_reviews_db()
+    total_comparisons = count_total_comparisons_db()
     
     # User growth data
     user_growth = []
     for i in range(7):
         date = start_date + timedelta(days=i)
-        user_count = User.query.filter(User.created_at <= date).count()
+        user_count = count_users_before_date_db(date)
         user_growth.append({
             'date': date.isoformat(),
             'users': user_count
         })
     
-    # Popular colleges (simplified approach)
-    colleges = College.query.limit(5).all()
-    popular_colleges_data = [
-        {
-            'name': college.name,
-            'views': len(college.reviews) * 10,
-            'comparisons': len(college.reviews) * 2
-        }
-        for college in colleges
-    ]
+    # Popular colleges by favorites
+    popular_colleges_raw = fetch_popular_colleges_db(5)
+    popular_colleges_data = []
+    for item in popular_colleges_raw:
+        college_doc = find_college_by_id_db(item['_id'])
+        if college_doc:
+            popular_colleges_data.append({
+                'name': college_doc['name'],
+                'views': item['favorite_count'] * 10,
+                'comparisons': item['favorite_count'] * 2
+            })
     
-    # Recent activity (mock data)
+    # Recent activity (mock data for now)
     recent_activity = [
-        {
-            'type': 'user_registered',
-            'user': 'John Doe',
-            'time': '2 hours ago'
-        },
-        {
-            'type': 'review_submitted',
-            'user': 'Jane Smith',
-            'college': 'IIT Delhi',
-            'time': '3 hours ago'
-        },
-        {
-            'type': 'college_compared',
-            'user': 'Mike Johnson',
-            'time': '5 hours ago'
-        }
+        {'type': 'user_registered', 'user': 'New User', 'time': '2 hours ago'},
+        {'type': 'review_submitted', 'user': 'Student', 'college': 'College', 'time': '3 hours ago'},
+        {'type': 'college_compared', 'user': 'User', 'time': '5 hours ago'}
     ]
     
-    return {
+    response_data = {
         'success': True,
         'overview': {
             'totalUsers': total_users,
@@ -134,8 +125,10 @@ def get_analytics_data(time_range='7d'):
         'popularColleges': popular_colleges_data,
         'recentActivity': recent_activity
     }
+    return response_data
 
 
+@handle_exceptions
 def get_system_settings():
     """Get system settings"""
     settings = {
@@ -153,7 +146,7 @@ def get_system_settings():
         },
         'security': {
             'requireEmailVerification': False,
-            'passwordMinLength': 6,
+            'passwordMinLength': MIN_PASSWORD_LENGTH,
             'sessionTimeout': 24,
             'maxLoginAttempts': 5
         },
@@ -165,17 +158,20 @@ def get_system_settings():
         }
     }
     
-    return {
+    response_data = {
         'success': True,
         **settings
     }
+    return response_data
 
 
+@handle_exceptions
 def update_system_settings(settings_data):
     """Update system settings"""
     logger.info("System settings updated by admin")
     
-    return {
+    response_data = {
         'success': True,
         'message': 'Settings updated successfully'
     }
+    return response_data

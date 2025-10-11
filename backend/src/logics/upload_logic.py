@@ -1,39 +1,32 @@
 import os
 from datetime import datetime
 from werkzeug.utils import secure_filename
-from src.database import db, College
-from src.utils.exception_handler import AppException
+from src.database.operations import *
+from src.constants import *
+from src.utils.exception_handler import handle_exceptions
 from src.utils.logger import logger
 
-ALLOWED_EXTENSIONS = {'png', 'jpg', 'jpeg', 'gif', 'pdf'}
 
-
+@handle_exceptions
 def allowed_file(filename):
     """Check if file extension is allowed"""
-    return '.' in filename and filename.rsplit('.', 1)[1].lower() in ALLOWED_EXTENSIONS
+    if not filename or '.' not in filename:
+        return False
+    extension = filename.rsplit('.', 1)[1].lower()
+    return extension in ALLOWED_FILE_EXTENSIONS
 
 
+@handle_exceptions
 def upload_college_image(college_id, file, upload_folder):
     """Upload college image"""
-    college = College.query.get(college_id)
-    if not college:
-        raise AppException("College not found", 404)
-    
-    if not file:
-        raise AppException("No file provided", 400)
-    
-    if file.filename == '':
-        raise AppException("No file selected", 400)
-    
-    if not allowed_file(file.filename):
-        raise AppException("Invalid file type. Allowed: png, jpg, jpeg, gif", 400)
+    college_doc = find_college_by_id_db(college_id)
     
     # Generate secure filename
     filename = secure_filename(file.filename)
     timestamp = str(int(datetime.now().timestamp()))
     filename = f"college_{college_id}_{timestamp}_{filename}"
     
-    # Create images directory if it doesn't exist
+    # Create images directory
     images_dir = os.path.join(upload_folder, 'images')
     os.makedirs(images_dir, exist_ok=True)
     
@@ -41,39 +34,30 @@ def upload_college_image(college_id, file, upload_folder):
     file.save(file_path)
     
     # Update college with image URL
-    college.image_url = f"/api/uploads/images/{filename}"
-    db.session.commit()
+    image_url = f"/api/uploads/images/{filename}"
+    update_college_db(college_id, {"media.image_url": image_url})
     
     logger.info(f"Image uploaded for college {college_id}: {filename}")
     
-    return {
+    response_data = {
         'success': True,
         'message': 'Image uploaded successfully',
-        'image_url': college.image_url
+        'image_url': image_url
     }
+    return response_data
 
 
+@handle_exceptions
 def upload_college_brochure(college_id, file, upload_folder):
     """Upload college brochure"""
-    college = College.query.get(college_id)
-    if not college:
-        raise AppException("College not found", 404)
-    
-    if not file:
-        raise AppException("No file provided", 400)
-    
-    if file.filename == '':
-        raise AppException("No file selected", 400)
-    
-    if not allowed_file(file.filename):
-        raise AppException("Invalid file type. Allowed: png, jpg, jpeg, gif, pdf", 400)
+    college_doc = find_college_by_id_db(college_id)
     
     # Generate secure filename
     filename = secure_filename(file.filename)
     timestamp = str(int(datetime.now().timestamp()))
     filename = f"brochure_{college_id}_{timestamp}_{filename}"
     
-    # Create brochures directory if it doesn't exist
+    # Create brochures directory
     brochures_dir = os.path.join(upload_folder, 'brochures')
     os.makedirs(brochures_dir, exist_ok=True)
     
@@ -81,26 +65,29 @@ def upload_college_brochure(college_id, file, upload_folder):
     file.save(file_path)
     
     # Update college with brochure URL
-    college.brochure_url = f"/api/uploads/brochures/{filename}"
-    db.session.commit()
+    brochure_url = f"/api/uploads/brochures/{filename}"
+    update_college_db(college_id, {"media.brochure_url": brochure_url})
     
     logger.info(f"Brochure uploaded for college {college_id}: {filename}")
     
-    return {
+    response_data = {
         'success': True,
         'message': 'Brochure uploaded successfully',
-        'brochure_url': college.brochure_url
+        'brochure_url': brochure_url
     }
+    return response_data
 
 
+@handle_exceptions
 def get_uploaded_file(file_type, filename, upload_folder):
-    """Get uploaded file"""
-    if file_type not in ['images', 'brochures']:
-        raise AppException("Invalid file type", 400)
+    """Get uploaded file path"""
+    valid_types = ['images', 'brochures']
+    if file_type not in valid_types:
+        return None
     
     file_path = os.path.join(upload_folder, file_type, filename)
     
     if not os.path.exists(file_path):
-        raise AppException("File not found", 404)
+        return None
     
     return file_path

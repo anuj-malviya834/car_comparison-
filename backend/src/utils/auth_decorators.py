@@ -1,7 +1,8 @@
 from functools import wraps
 from flask import jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
-from src.database import User
+from src.database.operations import find_user_by_id_db
+from src.constants import *
 
 
 def require_role(*allowed_roles):
