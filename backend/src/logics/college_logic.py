@@ -130,84 +130,102 @@ def get_available_filters():
     return response_data
 
 
+@handle_exceptions
 def get_courses_for_college(college_id):
     """Get all courses for a specific college"""
-    college = find_college_by_id(college_id)
-    if not college:
-        raise AppException("College not found", 404)
+    college_doc = find_college_by_id_db(college_id)
+    courses = college_doc.get('academics', {}).get('courses', [])
     
-    courses = find_courses_by_college(college_id)
-    
-    return {
+    response_data = {
         "success": True,
-        "courses": [course.to_dict() for course in courses]
+        "courses": courses
     }
+    return response_data
 
 
+@handle_exceptions
 def add_course_to_college_logic(college_id, course_data):
     """Add a new course to a college"""
-    if not course_data:
-        raise AppException("No data provided", 400)
+    college_doc = find_college_by_id_db(college_id)
+    course_name = course_data.get('course_name', '').strip()
     
-    college = find_college_by_id(college_id)
-    if not college:
-        raise AppException("College not found", 404)
+    # Get existing courses
+    existing_courses = college_doc.get('academics', {}).get('courses', [])
     
-    if not course_data.get('course_name'):
-        raise AppException("Course name is required", 400)
+    # Check for duplicate course
+    for course in existing_courses:
+        if course.get('name', '').lower() == course_name.lower():
+            return None
     
-    # Check for existing course
-    existing_course = find_course_duplicate(
-        college_id, 
-        course_data['course_name'],
-        course_data.get('specialization', '')
-    )
-    if existing_course:
-        raise AppException("Course already exists for this college", 409)
+    # Add new course
+    new_course = {
+        'name': course_name,
+        'specialization': course_data.get('specialization', ''),
+        'duration': course_data.get('duration', ''),
+        'degree_type': course_data.get('degree_type', '')
+    }
+    existing_courses.append(new_course)
     
-    course_data['college_id'] = college_id
-    course = insert_course(course_data)
+    # Update college
+    update_data = {'academics.courses': existing_courses}
+    update_college_db(college_id, update_data)
     
-    logger.info(f"Course added: {course.course_name} to {college.name}")
+    logger.info(f"Course added: {course_name} to {college_doc['name']}")
     
-    return {
+    response_data = {
         "success": True,
         "message": "Course added successfully",
-        "course": course.to_dict()
+        "course": new_course
     }
+    return response_data
 
 
-def update_course_info(course_id, course_data):
+@handle_exceptions
+def update_course_info(college_id, course_index, course_data):
     """Update course information"""
-    if not course_data:
-        raise AppException("No data provided", 400)
+    college_doc = find_college_by_id_db(college_id)
+    existing_courses = college_doc.get('academics', {}).get('courses', [])
     
-    course = find_course_by_id(course_id)
-    if not course:
-        raise AppException("Course not found", 404)
+    # Update the course at the specified index
+    if 0 <= course_index < len(existing_courses):
+        existing_courses[course_index].update(course_data)
+        
+        update_data = {'academics.courses': existing_courses}
+        update_college_db(college_id, update_data)
+        
+        updated_course = existing_courses[course_index]
+        logger.info(f"Course updated: {updated_course.get('name')} in {college_doc['name']}")
+        
+        response_data = {
+            "success": True,
+            "message": "Course updated successfully",
+            "course": updated_course
+        }
+        return response_data
     
-    course = update_course_data(course_id, course_data)
-    
-    logger.info(f"Course updated: {course.course_name}")
-    
-    return {
-        "success": True,
-        "message": "Course updated successfully",
-        "course": course.to_dict()
-    }
+    return None
 
 
-def remove_course_logic(course_id):
+@handle_exceptions
+def remove_course_logic(college_id, course_index):
     """Delete a course"""
-    course = find_course_by_id(course_id)
-    if not course:
-        raise AppException("Course not found", 404)
+    college_doc = find_college_by_id_db(college_id)
+    existing_courses = college_doc.get('academics', {}).get('courses', [])
     
-    course_name, college_name = remove_course(course_id)
+    # Remove course at the specified index
+    if 0 <= course_index < len(existing_courses):
+        removed_course = existing_courses.pop(course_index)
+        
+        update_data = {'academics.courses': existing_courses}
+        update_college_db(college_id, update_data)
+        
+        course_name = removed_course.get('name', 'Unknown')
+        logger.info(f"Course deleted: {course_name} from {college_doc['name']}")
+        
+        response_data = {
+            "success": True,
+            "message": "Course deleted successfully"
+        }
+        return response_data
     
-    logger.info(f"Course deleted: {course_name} from {college_name}")
-    
-    return {
-        "success": True,
-        "message": "Course deleted successfully"
-    }
+    return None

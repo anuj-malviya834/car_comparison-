@@ -62,130 +62,147 @@ def get_college_reviews(college_id, page=1, per_page=10, status=REVIEW_STATUS_AP
     return response_data
 
 
+@handle_exceptions
 def get_single_review(review_id):
     """Get a single review by ID"""
-    review = get_review_by_id(review_id)
-    if not review:
-        raise AppException("Review not found", 404)
+    review_doc = find_review_by_id_db(review_id)
     
-    return {
+    review_dict = convert_doc_to_dict(review_doc.copy())
+    response_data = {
         "success": True,
-        "review": review.to_dict()
+        "review": review_dict
     }
+    return response_data
 
 
+@handle_exceptions
 def update_user_review(review_id, user_id, review_data):
     """Update a review"""
-    if not review_data:
-        raise AppException("No data provided", 400)
-    
     # Validate ratings if provided
-    if 'overall_rating' in review_data:
-        validate_rating(review_data['overall_rating'], "Overall rating")
-    
-    rating_fields = ['teaching_quality', 'infrastructure', 'placements', 'hostel', 'student_life']
+    rating_fields = ['overall', 'teaching_quality', 'infrastructure', 'placements', 'hostel', 'student_life']
     for field in rating_fields:
-        if field in review_data:
-            rating = review_data[field]
-            if rating is not None:
-                validate_rating(rating, field)
+        if field in review_data.get('ratings', {}):
+            rating = review_data['ratings'][field]
+            if rating is not None and not validate_rating(rating):
+                return None
     
-    review = update_review(review_id, user_id, review_data)
+    # Set status to pending for re-approval
+    review_data['status'] = REVIEW_STATUS_PENDING
+    
+    review_doc = update_review_db(review_id, user_id, review_data)
     
     logger.info(f"Review {review_id} updated by user {user_id}")
     
-    return {
+    review_dict = convert_doc_to_dict(review_doc.copy())
+    response_data = {
         "success": True,
         "message": "Review updated successfully. It will be visible after admin approval.",
-        "review": review.to_dict()
+        "review": review_dict
     }
+    return response_data
 
 
+@handle_exceptions
 def delete_user_review(review_id, user_id):
     """Delete a review"""
-    review = delete_review(review_id, user_id)
+    delete_review_db(review_id)
     
     logger.info(f"Review {review_id} deleted by user {user_id}")
     
-    return {
+    response_data = {
         "success": True,
         "message": "Review deleted successfully"
     }
+    return response_data
 
 
+@handle_exceptions
 def get_all_reviews(page=1, per_page=20, status='all'):
     """Get all reviews with optional filtering"""
-    page = max(1, page)
-    per_page = min(max(1, per_page), 50)
+    page = max(DEFAULT_PAGE, page)
+    per_page = min(max(DEFAULT_PAGE, per_page), MAX_PER_PAGE)
     
-    reviews_data = get_all_reviews_paginated(page, per_page, status)
+    status_filter = None if status == 'all' else status
+    reviews, total, pages, has_next, has_prev = fetch_all_reviews_db(status_filter, page, per_page)
     
-    return {
+    reviews_list = convert_docs_to_dicts(reviews)
+    response_data = {
         "success": True,
-        "reviews": [review.to_dict() for review in reviews_data['items']],
+        "reviews": reviews_list,
         "pagination": {
             "page": page,
             "per_page": per_page,
-            "total": reviews_data['total'],
-            "pages": reviews_data['pages'],
-            "has_next": reviews_data['has_next'],
-            "has_prev": reviews_data['has_prev']
+            "total": total,
+            "pages": pages,
+            "has_next": has_next,
+            "has_prev": has_prev
         }
     }
+    return response_data
 
 
+@handle_exceptions
 def get_pending_reviews(page=1, per_page=20):
     """Get pending reviews for admin moderation"""
-    page = max(1, page)
-    per_page = min(max(1, per_page), 50)
+    page = max(DEFAULT_PAGE, page)
+    per_page = min(max(DEFAULT_PAGE, per_page), MAX_PER_PAGE)
     
-    reviews_data = get_pending_reviews_paginated(page, per_page)
+    reviews, total, pages, has_next, has_prev = fetch_pending_reviews_db(page, per_page)
     
-    return {
+    reviews_list = convert_docs_to_dicts(reviews)
+    response_data = {
         "success": True,
-        "reviews": [review.to_dict() for review in reviews_data['items']],
+        "reviews": reviews_list,
         "pagination": {
             "page": page,
             "per_page": per_page,
-            "total": reviews_data['total'],
-            "pages": reviews_data['pages'],
-            "has_next": reviews_data['has_next'],
-            "has_prev": reviews_data['has_prev']
+            "total": total,
+            "pages": pages,
+            "has_next": has_next,
+            "has_prev": has_prev
         }
     }
+    return response_data
 
 
+@handle_exceptions
 def moderate_review_status(review_id, action, admin_user_id):
     """Moderate a review (approve/reject)"""
-    review = moderate_review(review_id, action)
+    new_status = REVIEW_STATUS_APPROVED if action == 'approve' else REVIEW_STATUS_REJECTED
+    review_doc = update_review_status_db(review_id, new_status)
     
     logger.info(f"Review {review_id} {action}d by admin {admin_user_id}")
     
     message = "Review approved successfully" if action == 'approve' else "Review rejected successfully"
     
-    return {
+    review_dict = convert_doc_to_dict(review_doc.copy())
+    response_data = {
         "success": True,
         "message": message,
-        "review": review.to_dict()
+        "review": review_dict
     }
+    return response_data
 
 
+@handle_exceptions
 def get_user_reviews(user_id, page=1, per_page=10):
     """Get user's reviews"""
-    page = max(1, page)
-    per_page = min(max(1, per_page), 50)
+    page = max(DEFAULT_PAGE, page)
+    per_page = min(max(DEFAULT_PAGE, per_page), MAX_PER_PAGE)
     
-    reviews_data = get_user_reviews_paginated(user_id, page, per_page)
+    reviews, total, pages, has_next, has_prev = fetch_user_reviews_db(user_id, page, per_page)
     
-    return {
+    reviews_list = convert_docs_to_dicts(reviews)
+    response_data = {
         "success": True,
-        "reviews": [review.to_dict() for review in reviews_data['items']],
+        "reviews": reviews_list,
         "pagination": {
             "page": page,
             "per_page": per_page,
-            "total": reviews_data['total'],
-            "pages": reviews_data['pages'],
-            "has_next": reviews_data['has_next'],
-            "has_prev": reviews_data['has_prev']
+            "total": total,
+            "pages": pages,
+            "has_next": has_next,
+            "has_prev": has_prev
         }
     }
+    return response_data

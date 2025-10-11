@@ -11,12 +11,12 @@ def require_role(*allowed_roles):
         @jwt_required()
         def wrapper(*args, **kwargs):
             current_user_id = get_jwt_identity()
-            user = User.query.get(int(current_user_id))
+            user_doc = find_user_by_id_db(current_user_id)
             
-            if not user:
+            if not user_doc:
                 return jsonify({"success": False, "message": "User not found"}), 404
             
-            if user.role not in allowed_roles:
+            if user_doc['role'] not in allowed_roles:
                 return jsonify({
                     "success": False, 
                     "message": f"Access denied. Required role: {' or '.join(allowed_roles)}"
