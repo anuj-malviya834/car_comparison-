@@ -13,8 +13,8 @@ function Register() {
     name: '',
     email: '',
     password: '',
-    confirmPassword: '',
-    role: 'student'
+    confirmPassword: ''
+    // role removed - automatically set to student on backend
   })
   const [showPassword, setShowPassword] = useState(false)
   const [showConfirmPassword, setShowConfirmPassword] = useState(false)
@@ -79,8 +79,8 @@ function Register() {
       const response = await authAPI.register({
         name: formData.name.trim(),
         email: formData.email.trim(),
-        password: formData.password,
-        role: formData.role
+        password: formData.password
+        // role removed - automatically set to student on backend
       })
       
       if (response.success) {
@@ -157,21 +157,6 @@ function Register() {
               )}
             </div>
             
-            <div>
-              <label htmlFor="role" className="block text-sm font-medium text-gray-700">
-                Account Type
-              </label>
-              <select
-                id="role"
-                name="role"
-                value={formData.role}
-                onChange={handleInputChange}
-                className="mt-1 block w-full px-3 py-2 border border-gray-300 bg-white rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
-              >
-                <option value="student">Student</option>
-                <option value="admin">Admin</option>
-              </select>
-            </div>
             
             <div>
               <label htmlFor="password" className="block text-sm font-medium text-gray-700">

@@ -56,8 +56,8 @@ def get_user_dashboard_statistics(current_user_id):
     
     # Get user-specific statistics
     favorite_colleges_count = count_user_favorites_db(current_user_id)
-    user_reviews_count = count_user_reviews_db(current_user_id)
-    user_comparisons_count = count_user_comparisons_db(current_user_id)
+    user_reviews_count = len(fetch_user_reviews_db(current_user_id, 1, 1000)[0])  # Get total count
+    user_comparisons_count = len(fetch_user_comparisons_db(current_user_id))
     
     # Get recent activities using aggregation
     recent_favorites = fetch_recent_favorites_with_colleges_db(current_user_id, 5)
@@ -138,19 +138,19 @@ def get_user_recommendations_data(current_user_id):
     preferred_locations = preferences.get('locations', [])
     
     # Get favorited college IDs to exclude
-    favorited_college_ids = fetch_favorited_college_ids_db(current_user_id)
+    user_favorites = fetch_user_favorites_db(current_user_id)
+    favorited_college_ids = [fav['college_id'] for fav in user_favorites]
     
-    # Build filter criteria
-    budget_range = None
+    # Get recommendations using existing filters
+    filters = {}
     if budget_min and budget_max:
-        budget_range = {'min': budget_min, 'max': budget_max}
+        filters['min_fee'] = budget_min
+        filters['max_fee'] = budget_max
+    if preferred_locations:
+        filters['city'] = preferred_locations[0] if preferred_locations else None
     
-    # Get recommendations
-    recommendations = fetch_colleges_for_recommendations_db(
-        location_filters=preferred_locations if preferred_locations else None,
-        budget_range=budget_range,
-        excluded_ids=favorited_college_ids if favorited_college_ids else None
-    )
+    # Get recommendations (exclude favorited ones)
+    recommendations, _, _ = fetch_colleges_filtered_db(filters, 1, 10)
     
     recommendations_data = []
     for college_doc in recommendations:

@@ -17,11 +17,13 @@ def compare_colleges_data(college_ids):
     # Get colleges
     colleges = fetch_colleges_by_ids_db(college_ids)
     
-    comparison_data = []
+    # Format colleges for frontend
+    formatted_colleges = []
     for college_doc in colleges:
         college_dict = convert_doc_to_dict(college_doc.copy())
         college_dict.update({
-            'location': f"{college_doc['location']['city']}, {college_doc['location']['state']}",
+            'location_city': college_doc['location']['city'],
+            'location_state': college_doc['location']['state'],
             'established_year': college_doc.get('established_year'),
             'nirf_ranking': college_doc.get('rankings', {}).get('nirf_ranking'),
             'fees': college_doc.get('fees', {}),
@@ -30,11 +32,116 @@ def compare_colleges_data(college_ids):
             'accreditations': college_doc.get('accreditations', []),
             'courses_count': len(college_doc.get('academics', {}).get('courses', []))
         })
-        comparison_data.append(college_dict)
+        formatted_colleges.append(college_dict)
+    
+    # Create comparison table structure
+    comparison_table = {
+        'basic_info': [
+            {
+                'parameter': 'College Name',
+                'values': [college['name'] for college in formatted_colleges],
+                'highlight': False
+            },
+            {
+                'parameter': 'Location',
+                'values': [f"{college['location_city']}, {college['location_state']}" for college in formatted_colleges],
+                'highlight': False
+            },
+            {
+                'parameter': 'Type',
+                'values': [college['college_type'].title() for college in formatted_colleges],
+                'highlight': False
+            },
+            {
+                'parameter': 'Established',
+                'values': [str(college['established_year']) if college['established_year'] else 'N/A' for college in formatted_colleges],
+                'highlight': False
+            },
+            {
+                'parameter': 'NIRF Ranking',
+                'values': [f"#{college['nirf_ranking']}" if college['nirf_ranking'] else 'N/A' for college in formatted_colleges],
+                'highlight': True
+            }
+        ],
+        'fees': [
+            {
+                'parameter': 'Tuition Fee',
+                'values': [f"₹{college['fees'].get('tuition', 0):,}" for college in formatted_colleges],
+                'highlight': False
+            },
+            {
+                'parameter': 'Hostel Fee',
+                'values': [f"₹{college['fees'].get('hostel', 0):,}" for college in formatted_colleges],
+                'highlight': False
+            },
+            {
+                'parameter': 'Other Fees',
+                'values': [f"₹{college['fees'].get('other', 0):,}" for college in formatted_colleges],
+                'highlight': False
+            },
+            {
+                'parameter': 'Total Annual Fee',
+                'values': [f"₹{college['fees'].get('total', 0):,}" for college in formatted_colleges],
+                'highlight': True
+            }
+        ],
+        'placements': [
+            {
+                'parameter': 'Placement Rate',
+                'values': [f"{college['placements'].get('percentage', 0)}%" for college in formatted_colleges],
+                'highlight': True
+            },
+            {
+                'parameter': 'Average Salary',
+                'values': [f"₹{college['placements'].get('average_salary', 0):,}" for college in formatted_colleges],
+                'highlight': True
+            },
+            {
+                'parameter': 'Highest Salary',
+                'values': [f"₹{college['placements'].get('highest_salary', 0):,}" for college in formatted_colleges],
+                'highlight': False
+            },
+            {
+                'parameter': 'Top Recruiters',
+                'values': [', '.join(college['placements'].get('top_recruiters', [])[:3]) for college in formatted_colleges],
+                'highlight': False
+            }
+        ],
+        'academics': [
+            {
+                'parameter': 'Total Courses',
+                'values': [str(college['courses_count']) for college in formatted_colleges],
+                'highlight': False
+            },
+            {
+                'parameter': 'Popular Courses',
+                'values': [', '.join([course['course_name'] for course in college.get('academics', {}).get('courses', [])[:2]]) for college in formatted_colleges],
+                'highlight': False
+            },
+            {
+                'parameter': 'Accreditations',
+                'values': [', '.join(college['accreditations'][:2]) if college['accreditations'] else 'N/A' for college in formatted_colleges],
+                'highlight': False
+            }
+        ],
+        'facilities': [
+            {
+                'parameter': 'Key Facilities',
+                'values': [', '.join(college['facilities'][:4]) if college['facilities'] else 'N/A' for college in formatted_colleges],
+                'highlight': False
+            },
+            {
+                'parameter': 'Total Facilities',
+                'values': [str(len(college['facilities'])) for college in formatted_colleges],
+                'highlight': False
+            }
+        ]
+    }
     
     response_data = {
         'success': True,
-        'comparison': comparison_data
+        'colleges': formatted_colleges,
+        'comparison_table': comparison_table
     }
     return response_data
 

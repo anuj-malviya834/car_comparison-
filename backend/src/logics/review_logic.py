@@ -15,12 +15,25 @@ def validate_rating(rating):
 @handle_exceptions
 def submit_review(user_id, college_id, review_data):
     """Submit a new review"""
-    # Check for existing review
-    existing_review = find_review_by_user_college_db(user_id, college_id)
+    from bson import ObjectId
     
-    # Prepare review data
-    review_data['user_id'] = user_id
-    review_data['college_id'] = college_id
+    # Convert IDs to ObjectId for database operations
+    user_object_id = ObjectId(user_id)
+    college_object_id = ObjectId(college_id)
+    
+    # Check for existing review
+    existing_review = find_review_by_user_college_db(user_object_id, college_object_id)
+    
+    if existing_review:
+        return {
+            "success": False,
+            "message": "You have already submitted a review for this college. You can edit your existing review instead.",
+            "error": "DUPLICATE_REVIEW"
+        }
+    
+    # Prepare review data with ObjectIds
+    review_data['user_id'] = user_object_id
+    review_data['college_id'] = college_object_id
     review_data['status'] = REVIEW_STATUS_PENDING
     
     review_doc = create_review_db(review_data)
@@ -46,10 +59,16 @@ def get_college_reviews(college_id, page=1, per_page=10, status=REVIEW_STATUS_AP
     rating_stats = get_college_rating_stats_db(college_id)
     
     reviews_list = convert_docs_to_dicts(reviews)
+    
+    # Clean rating_stats to remove ObjectId
+    clean_rating_stats = {}
+    if rating_stats:
+        clean_rating_stats = {k: v for k, v in rating_stats.items() if k != '_id'}
+    
     response_data = {
         "success": True,
         "reviews": reviews_list,
-        "rating_stats": rating_stats or {},
+        "rating_stats": clean_rating_stats,
         "pagination": {
             "page": page,
             "per_page": per_page,
@@ -168,8 +187,22 @@ def get_pending_reviews(page=1, per_page=20):
 @handle_exceptions
 def moderate_review_status(review_id, action, admin_user_id):
     """Moderate a review (approve/reject)"""
+    from bson import ObjectId
+    
     new_status = REVIEW_STATUS_APPROVED if action == 'approve' else REVIEW_STATUS_REJECTED
-    review_doc = update_review_status_db(review_id, new_status)
+    
+    # Update the review status with moderator info
+    update_success = update_review_status_db(review_id, new_status, admin_user_id)
+    
+    if not update_success:
+        return {
+            "success": False,
+            "message": "Review not found or could not be updated",
+            "error": "UPDATE_FAILED"
+        }
+    
+    # Fetch the updated review
+    review_doc = find_review_by_id_db(review_id)
     
     logger.info(f"Review {review_id} {action}d by admin {admin_user_id}")
     

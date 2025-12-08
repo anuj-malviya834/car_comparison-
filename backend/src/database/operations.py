@@ -48,7 +48,7 @@ def update_user_db(user_id, updates):
     users_collection = get_users_collection()
     
     updates['updated_at'] = datetime.utcnow()
-    result = users_collection.update_one(
+    result = users_collection  (
         {"_id": ObjectId(user_id)},
         {"$set": updates}
     )
@@ -523,7 +523,85 @@ def get_college_rating_stats_db(college_id):
                 "average_infrastructure": {"$avg": "$ratings.infrastructure"},
                 "average_placements": {"$avg": "$ratings.placements"},
                 "average_hostel": {"$avg": "$ratings.hostel"},
-                "average_student_life": {"$avg": "$ratings.student_life"}
+                "average_student_life": {"$avg": "$ratings.student_life"},
+                # Calculate rating distribution
+                "rating_5_count": {
+                    "$sum": {
+                        "$cond": [
+                            {"$gte": ["$ratings.overall", 4.5]},
+                            1,
+                            0
+                        ]
+                    }
+                },
+                "rating_4_count": {
+                    "$sum": {
+                        "$cond": [
+                            {"$and": [
+                                {"$gte": ["$ratings.overall", 3.5]},
+                                {"$lt": ["$ratings.overall", 4.5]}
+                            ]},
+                            1,
+                            0
+                        ]
+                    }
+                },
+                "rating_3_count": {
+                    "$sum": {
+                        "$cond": [
+                            {"$and": [
+                                {"$gte": ["$ratings.overall", 2.5]},
+                                {"$lt": ["$ratings.overall", 3.5]}
+                            ]},
+                            1,
+                            0
+                        ]
+                    }
+                },
+                "rating_2_count": {
+                    "$sum": {
+                        "$cond": [
+                            {"$and": [
+                                {"$gte": ["$ratings.overall", 1.5]},
+                                {"$lt": ["$ratings.overall", 2.5]}
+                            ]},
+                            1,
+                            0
+                        ]
+                    }
+                },
+                "rating_1_count": {
+                    "$sum": {
+                        "$cond": [
+                            {"$lt": ["$ratings.overall", 1.5]},
+                            1,
+                            0
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "$addFields": {
+                "rating_distribution": {
+                    "5": "$rating_5_count",
+                    "4": "$rating_4_count", 
+                    "3": "$rating_3_count",
+                    "2": "$rating_2_count",
+                    "1": "$rating_1_count"
+                }
+            }
+        },
+        {
+            "$project": {
+                "total_reviews": 1,
+                "average_overall": 1,
+                "average_teaching": 1,
+                "average_infrastructure": 1,
+                "average_placements": 1,
+                "average_hostel": 1,
+                "average_student_life": 1,
+                "rating_distribution": 1
             }
         }
     ]
@@ -805,12 +883,20 @@ def convert_doc_to_dict(doc):
         doc['id'] = str(doc['_id'])
         del doc['_id']
     
-    # Convert nested ObjectIds
+    # Convert nested ObjectIds and datetime objects
     for key, value in doc.items():
         if isinstance(value, ObjectId):
             doc[key] = str(value)
+        elif isinstance(value, datetime):
+            doc[key] = value.isoformat()
         elif isinstance(value, list):
-            doc[key] = [str(item) if isinstance(item, ObjectId) else item for item in value]
+            doc[key] = [
+                str(item) if isinstance(item, ObjectId) 
+                else item.isoformat() if isinstance(item, datetime)
+                else convert_doc_to_dict(item) if isinstance(item, dict)
+                else item 
+                for item in value
+            ]
         elif isinstance(value, dict):
             doc[key] = convert_doc_to_dict(value)
     

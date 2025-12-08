@@ -76,19 +76,16 @@ function CollegeCard({ college }) {
           </h3>
           <div className="flex items-center text-sm text-gray-600">
             <MapPin className="h-4 w-4 mr-1" />
-            <span>{college.location_city}, {college.location_state}</span>
+            <span>{college.location?.city}, {college.location?.state}</span>
           </div>
         </div>
 
         {/* Rating */}
-        {college.average_rating > 0 && (
+        {college.rankings?.nirf_ranking && (
           <div className="flex items-center mb-3">
             <Star className="h-4 w-4 text-yellow-400 mr-1" />
             <span className="text-sm font-medium text-gray-900">
-              {formatRating(college.average_rating)}
-            </span>
-            <span className="text-sm text-gray-500 ml-1">
-              ({college.reviews?.length || 0} reviews)
+              NIRF Rank #{college.rankings.nirf_ranking}
             </span>
           </div>
         )}
@@ -98,39 +95,39 @@ function CollegeCard({ college }) {
           <div>
             <div className="text-xs text-gray-500 uppercase tracking-wide">Total Fee</div>
             <div className="text-sm font-semibold text-gray-900">
-              {formatCurrency(college.total_fee)}
+              {formatCurrency(college.fees?.total)}
             </div>
           </div>
           <div>
             <div className="text-xs text-gray-500 uppercase tracking-wide">Avg Salary</div>
             <div className="text-sm font-semibold text-gray-900">
-              {formatCurrency(college.average_salary)}
+              {formatCurrency(college.placements?.average_salary)}
             </div>
           </div>
         </div>
 
         {/* Placement Percentage */}
-        {college.placement_percentage && (
+        {college.placements?.percentage && (
           <div className="mb-4">
             <div className="flex justify-between text-xs text-gray-500 mb-1">
               <span>Placement Rate</span>
-              <span>{college.placement_percentage}%</span>
+              <span>{college.placements.percentage}%</span>
             </div>
             <div className="w-full bg-gray-200 rounded-full h-2">
               <div
                 className="bg-green-500 h-2 rounded-full"
-                style={{ width: `${college.placement_percentage}%` }}
+                style={{ width: `${college.placements.percentage}%` }}
               ></div>
             </div>
           </div>
         )}
 
         {/* Courses Preview */}
-        {college.courses && college.courses.length > 0 && (
+        {college.academics?.courses && college.academics.courses.length > 0 && (
           <div className="mb-4">
             <div className="text-xs text-gray-500 uppercase tracking-wide mb-2">Courses</div>
             <div className="flex flex-wrap gap-1">
-              {college.courses.slice(0, 3).map((course, index) => (
+              {college.academics.courses.slice(0, 3).map((course, index) => (
                 <span
                   key={index}
                   className="px-2 py-1 bg-gray-100 text-gray-700 text-xs rounded"
@@ -138,9 +135,9 @@ function CollegeCard({ college }) {
                   {course.course_name}
                 </span>
               ))}
-              {college.courses.length > 3 && (
+              {college.academics.courses.length > 3 && (
                 <span className="px-2 py-1 bg-gray-100 text-gray-700 text-xs rounded">
-                  +{college.courses.length - 3} more
+                  +{college.academics.courses.length - 3} more
                 </span>
               )}
             </div>

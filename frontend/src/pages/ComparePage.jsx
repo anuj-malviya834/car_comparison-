@@ -32,7 +32,7 @@ function ComparePage() {
       const response = await compareAPI.compareColleges(collegeIds)
       
       if (response.success) {
-        setComparisonData(response.comparison)
+        setComparisonData(response)
       }
     } catch (error) {
       console.error('Error fetching comparison data:', error)

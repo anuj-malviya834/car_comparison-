@@ -51,19 +51,20 @@ function ReviewForm({ collegeId, collegeName, onClose, onReviewSubmitted }) {
     setIsSubmitting(true)
     
     try {
+      // Transform frontend data to backend expected structure
       const reviewData = {
         college_id: collegeId,
-        ...formData
-      }
-      
-      // Convert 0 ratings to null (not rated)
-      Object.keys(reviewData).forEach(key => {
-        if (key.includes('rating') || ['teaching_quality', 'infrastructure', 'placements', 'hostel', 'student_life'].includes(key)) {
-          if (reviewData[key] === 0) {
-            reviewData[key] = null
-          }
+        title: formData.title,
+        comment: formData.comment,
+        ratings: {
+          overall: formData.overall_rating || null,
+          teaching_quality: formData.teaching_quality || null,
+          infrastructure: formData.infrastructure || null,
+          placements: formData.placements || null,
+          hostel: formData.hostel || null,
+          student_life: formData.student_life || null
         }
-      })
+      }
 
       const response = await reviewAPI.createReview(reviewData)
       

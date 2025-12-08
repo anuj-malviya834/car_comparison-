@@ -110,7 +110,7 @@ function CollegeDetail() {
                 <h1 className="text-3xl md:text-4xl font-bold mb-2">{college.name}</h1>
                 <div className="flex items-center text-lg">
                   <MapPin className="h-5 w-5 mr-2" />
-                  <span>{college.location_city}, {college.location_state}</span>
+                  <span>{college.location?.city}, {college.location?.state}</span>
                 </div>
               </div>
               
@@ -133,22 +133,22 @@ function CollegeDetail() {
         {/* Quick Stats */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
           <div className="bg-white rounded-lg shadow-md p-4 text-center">
-            <div className="text-2xl font-bold text-blue-600">{formatCurrency(college.total_fee)}</div>
+            <div className="text-2xl font-bold text-blue-600">{formatCurrency(college.fees?.total)}</div>
             <div className="text-sm text-gray-600">Total Fee</div>
           </div>
           <div className="bg-white rounded-lg shadow-md p-4 text-center">
-            <div className="text-2xl font-bold text-green-600">{college.placement_percentage}%</div>
+            <div className="text-2xl font-bold text-green-600">{college.placements?.percentage}%</div>
             <div className="text-sm text-gray-600">Placement Rate</div>
           </div>
           <div className="bg-white rounded-lg shadow-md p-4 text-center">
-            <div className="text-2xl font-bold text-purple-600">{formatCurrency(college.average_salary)}</div>
+            <div className="text-2xl font-bold text-purple-600">{formatCurrency(college.placements?.average_salary)}</div>
             <div className="text-sm text-gray-600">Avg Salary</div>
           </div>
           <div className="bg-white rounded-lg shadow-md p-4 text-center">
             <div className="text-2xl font-bold text-yellow-600">
-              {college.average_rating ? formatRating(college.average_rating) : 'N/A'}
+              {college.rankings?.nirf_ranking ? `#${college.rankings.nirf_ranking}` : 'N/A'}
             </div>
-            <div className="text-sm text-gray-600">Rating</div>
+            <div className="text-sm text-gray-600">NIRF Rank</div>
           </div>
         </div>
 
@@ -199,7 +199,7 @@ function CollegeDetail() {
                       </div>
                       <div className="flex justify-between">
                         <span className="text-gray-600">NIRF Ranking:</span>
-                        <span className="font-medium">{college.nirf_ranking || 'Not Ranked'}</span>
+                        <span className="font-medium">{college.rankings?.nirf_ranking ? `#${college.rankings.nirf_ranking}` : 'Not Ranked'}</span>
                       </div>
                     </div>
                   </div>
@@ -207,11 +207,11 @@ function CollegeDetail() {
                   <div>
                     <h4 className="font-medium text-gray-900 mb-3">Contact Information</h4>
                     <div className="space-y-2 text-sm">
-                      {college.website && (
+                      {college.contact?.website && (
                         <div className="flex items-center">
                           <Globe className="h-4 w-4 text-gray-400 mr-2" />
                           <a
-                            href={college.website}
+                            href={college.contact.website}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="text-blue-600 hover:text-blue-800"
@@ -220,16 +220,16 @@ function CollegeDetail() {
                           </a>
                         </div>
                       )}
-                      {college.phone && (
+                      {college.contact?.phone && (
                         <div className="flex items-center">
                           <Phone className="h-4 w-4 text-gray-400 mr-2" />
-                          <span>{college.phone}</span>
+                          <span>{college.contact.phone}</span>
                         </div>
                       )}
-                      {college.email && (
+                      {college.contact?.email && (
                         <div className="flex items-center">
                           <Envelope className="h-4 w-4 text-gray-400 mr-2" />
-                          <span>{college.email}</span>
+                          <span>{college.contact.email}</span>
                         </div>
                       )}
                     </div>
@@ -260,9 +260,9 @@ function CollegeDetail() {
             {activeTab === 'courses' && (
               <div>
                 <h3 className="text-lg font-semibold text-gray-900 mb-4">Available Courses</h3>
-                {college.courses && college.courses.length > 0 ? (
+                {college.academics?.courses && college.academics.courses.length > 0 ? (
                   <div className="grid gap-4">
-                    {college.courses.map((course, index) => (
+                    {college.academics.courses.map((course, index) => (
                       <div key={index} className="border border-gray-200 rounded-lg p-4">
                         <div className="flex justify-between items-start mb-2">
                           <h4 className="font-medium text-gray-900">
@@ -316,29 +316,29 @@ function CollegeDetail() {
                 <div className="grid md:grid-cols-3 gap-6">
                   <div className="bg-gray-50 rounded-lg p-4 text-center">
                     <div className="text-2xl font-bold text-green-600 mb-1">
-                      {college.placement_percentage}%
+                      {college.placements?.percentage}%
                     </div>
                     <div className="text-sm text-gray-600">Placement Rate</div>
                   </div>
                   <div className="bg-gray-50 rounded-lg p-4 text-center">
                     <div className="text-2xl font-bold text-blue-600 mb-1">
-                      {formatCurrency(college.average_salary)}
+                      {formatCurrency(college.placements?.average_salary)}
                     </div>
                     <div className="text-sm text-gray-600">Average Package</div>
                   </div>
                   <div className="bg-gray-50 rounded-lg p-4 text-center">
                     <div className="text-2xl font-bold text-purple-600 mb-1">
-                      {formatCurrency(college.highest_salary)}
+                      {formatCurrency(college.placements?.highest_salary)}
                     </div>
                     <div className="text-sm text-gray-600">Highest Package</div>
                   </div>
                 </div>
 
-                {college.top_recruiters && college.top_recruiters.length > 0 && (
+                {college.placements?.top_recruiters && college.placements.top_recruiters.length > 0 && (
                   <div>
                     <h4 className="font-medium text-gray-900 mb-3">Top Recruiters</h4>
                     <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                      {college.top_recruiters.map((recruiter, index) => (
+                      {college.placements.top_recruiters.map((recruiter, index) => (
                         <div
                           key={index}
                           className="bg-white border border-gray-200 rounded-lg p-3 text-center text-sm font-medium text-gray-700"
@@ -356,9 +356,9 @@ function CollegeDetail() {
             {activeTab === 'facilities' && (
               <div>
                 <h3 className="text-lg font-semibold text-gray-900 mb-4">Campus Facilities</h3>
-                {college.facilities && college.facilities.length > 0 ? (
+                {college.infrastructure?.facilities && college.infrastructure.facilities.length > 0 ? (
                   <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
-                    {college.facilities.map((facility, index) => (
+                    {college.infrastructure.facilities.map((facility, index) => (
                       <div
                         key={index}
                         className="flex items-center p-3 bg-gray-50 rounded-lg"
@@ -385,19 +385,19 @@ function CollegeDetail() {
                     <div className="space-y-2 text-sm">
                       <div className="flex justify-between">
                         <span className="text-gray-600">Tuition Fee:</span>
-                        <span className="font-medium">{formatCurrency(college.tuition_fee)}</span>
+                        <span className="font-medium">{formatCurrency(college.fees?.tuition)}</span>
                       </div>
                       <div className="flex justify-between">
                         <span className="text-gray-600">Hostel Fee:</span>
-                        <span className="font-medium">{formatCurrency(college.hostel_fee)}</span>
+                        <span className="font-medium">{formatCurrency(college.fees?.hostel)}</span>
                       </div>
                       <div className="flex justify-between">
                         <span className="text-gray-600">Other Fees:</span>
-                        <span className="font-medium">{formatCurrency(college.other_fees)}</span>
+                        <span className="font-medium">{formatCurrency(college.fees?.other)}</span>
                       </div>
                       <div className="flex justify-between border-t pt-2">
                         <span className="text-gray-900 font-medium">Total Fee:</span>
-                        <span className="font-bold text-blue-600">{formatCurrency(college.total_fee)}</span>
+                        <span className="font-bold text-blue-600">{formatCurrency(college.fees?.total)}</span>
                       </div>
                     </div>
                   </div>
